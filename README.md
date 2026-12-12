@@ -1,8 +1,9 @@
-﻿# QQ 模组补丁 · 聊天文字打磨（qq-chat-polish）
+# QQ 模组补丁 · 聊天文字打磨（qq-chat-polish）
 
 让 QQ（私聊 + 群聊）出口的文本更干净：去掉 Markdown 符号、右括号不跨气泡拆段、
 原图引用里补上"要看原图就调 gallery_view"的工具提示。
 
+> 上游与依赖 ｜ 上游 WhaleLife 主库：https://github.com/iinukami/whalelife ；QQ 插件源码：https://github.com/iinukami/whalelife-plugin-qq
 ## 文件
 
 | 文件 | 装到 | 作用 |
