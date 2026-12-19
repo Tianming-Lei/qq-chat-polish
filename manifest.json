@@ -1,0 +1,31 @@
+{
+  "module": "qq-chat-polish",
+  "version": "2026.12.20",
+  "files": [
+    {
+      "source": "qq-group-index.ts",
+      "path": "plugins/qq/sub/group/index.ts",
+      "sha256": "2010bd127b69bf5ba1aec63772ecaca0f5c60074297d066fb5ad8b2d9a3cace0",
+      "accept": [
+        "2010bd127b69bf5ba1aec63772ecaca0f5c60074297d066fb5ad8b2d9a3cace0",
+        "77dc8c51ba431f4f34acd265f9d840687390090728379707324861864913e5b3",
+        "cf9adbfc25c811906d878a30734f1ba3a2f644c6f238bc1b5011dbb619b50c23",
+        "edd8e97328873f058a716482134774b05d0f12123a5e6863ac32a798935d43b6"
+      ],
+      "create": false
+    },
+    {
+      "source": "qq-main.js",
+      "path": "plugins/qq/main.js",
+      "sha256": "1f48e09ae65ce975a52a64055d81d1fb06f80b918df00c4b685b4822fa8e7f64",
+      "accept": [
+        "02b2b1d40e4adff6ef820caafee1a328aa061182428352f09b05457168bc3c9e",
+        "1f48e09ae65ce975a52a64055d81d1fb06f80b918df00c4b685b4822fa8e7f64",
+        "392e3eca38722ee57a8550028fc01840ae64ad9fa82069a17eab9cdbbb64f53d",
+        "4e32989beb62bd28c5f4ae0e057af873e6d13303e3b896e83d328ec6e73beff8",
+        "f66016999ed6245ada8a74b8b7051e2668309d79cba775f399e9ea8bf8fb3483"
+      ],
+      "create": false
+    }
+  ]
+}

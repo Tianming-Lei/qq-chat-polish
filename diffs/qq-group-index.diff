@@ -1,31 +1,24 @@
-diff --git a/originals/qq-group-index.orig.ts b/files/plugins/qq/sub/group/index.ts
-index 862151b..b935835 100644
+diff --git a/originals/qq-group-index.orig.ts b/qq-group-index.ts
+index 862151b..1c986b4 100644
 --- a/originals/qq-group-index.orig.ts
-+++ b/files/plugins/qq/sub/group/index.ts
-@@ -69,8 +69,20 @@ function splitText(text, max = 1200, paragraph = false) {
++++ b/qq-group-index.ts
+@@ -69,8 +69,14 @@ function splitText(text, max = 1200, paragraph = false) {
    }
    return chunks;
  }
--function splitReply(text, max = 1200, options = {}) {
--  const normalized = String(text ?? "").replace(/\r\n?/g, "\n");
 +function stripChatMarkdown(text) {
-+  if (typeof text !== "string" || !/[*_`~#]/.test(text)) return text;
-+  const stripped = text
-+    .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
-+    .replace(/`([^`\n]+)`/g, "$1")
-+    .replace(/\*\*\*([^*\n]+)\*\*\*/g, "$1")
-+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-+    .replace(/__([^_\n]+)__/g, "$1")
-+    .replace(/~~([^~\n]+)~~/g, "$1")
-+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
-+  const noItalic = stripped.replace(/(^|[^*])\*([^*\n]{1,60}?)\*(?!\*)/g, (m, pre, body) => /[A-Za-z0-9]$/.test(pre) ? m : pre + body);
-+  return noItalic.replace(/\*\*/g, "").replace(/__/g, "");
-+}function splitReply(text, max = 1200, options = {}) {
++  if (typeof text !== "string") return text;
++  // Keep code, links, identifiers and arithmetic intact.
++  return text.replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|https?:\/\/\S+|^[ \t]{0,3}#{1,6}[ \t]+|(?<![\w*/])(\*{1,3}|~~)(?=[^\s*~_])([^\n]{1,500}?)(?<![\s*~_])\1(?![\w*/])/gm,
++    (match, marker, body) => marker ? body : match.trimStart().startsWith("#") ? "" : match);
++}
+ function splitReply(text, max = 1200, options = {}) {
+-  const normalized = String(text ?? "").replace(/\r\n?/g, "\n");
 +  const normalized = stripChatMarkdown(String(text ?? "")).replace(/\r\n?/g, "\n");
    if (!normalized.trim()) return [];
    let protect = null;
    if (options.protectRegex) {
-@@ -1003,7 +1015,7 @@ class GroupRuntime {
+@@ -1003,7 +1009,7 @@ class GroupRuntime {
      const groupId = groupOf(message.peer);
      const replyTo = typeof message.replyTo === "string" ? message.replyTo : "";
      const rawText = String(message.text ?? "");
