@@ -1,28 +1,24 @@
-﻿# QQ 模组补丁 · 聊天文字打磨（qq-chat-polish）
+# QQ 文字与分享卡片
 
-让 QQ（私聊 + 群聊）出口的文本更干净：去掉 Markdown 符号、右括号不跨气泡拆段、
-原图引用里补上"要看原图就调 gallery_view"的工具提示。
+用于 [QQ 插件](https://github.com/iinukami/whalelife-plugin-qq)。清理展示用 Markdown 时保护代码、链接和标识符。关闭分段后仍有长消息保护。分享卡片不再记录原文。更新后重载 QQ 和群聊模块。与 bilibili-share-card 共用 qq-main.js，diffs 对应 originals 中的历史基线。
 
-## 文件
+## 安装与恢复
 
-| 文件 | 装到 | 作用 |
-|---|---|---|
-| `qq-main.js` | `plugins\qq\main.js` | 私聊：`stripChatMarkdown` 去 Markdown、`joinClosingBrackets` 收回右括号、`balanceTexts` 兜底合并、原图引用带 gallery_view/gallery_collect 提示 |
-| `qq-group-index.ts` | `plugins\qq\sub\group\index.ts` | 群聊：`splitReply` / `send` 各剥一次 Markdown |
-| `originals\` / `diffs\` | 本仓库 | 与官方原版的 diff，插件升级后可尝试移植（`git apply -3` 仅作对照，不要直打安装目录） |
+2026.12.20 社区修改版，源自 [WhaleLife](https://github.com/iinukami/whalelife)。请保留许可与来源说明。对照版本为 core 0.1.16、gallery 0.1.4、vision 0.5.0、QQ 0.26.0、群聊 0.6.10、Studio 0.2.26。其他版本先手工合并。旧版本可在 before-20261220 标签查看。
 
-## 怎么装
+下载本仓库 main 或 zip 分支内的模块压缩包，完整解压。在目录中打开 Windows PowerShell。先预检，再停止受影响的程序并应用。默认目录为 D:\whalelife 和 D:\ComfyUI。可用 -Root 和 -ComfyRoot 指定目标，启动器内置路径需另行核对。
 
-1. 覆盖 `plugins\qq\main.js`、`plugins\qq\sub\group\index.ts`；
-2. 控制台重载 qq（`POST /api/plugin {"id":"qq","action":"reload"}`）。
+```powershell
+.\apply.ps1 -DryRun
+.\apply.ps1
+.\verify.ps1
+```
 
-## 注意
+manifest.json 列出源文件、安装位置和已知版本哈希。发现未知版本会停止，不要绕过检查。脚本会备份改动文件到鲸鱼根目录下的 backups 并输出路径。需要回滚时先停止相关程序，再运行 .\apply.ps1 -Restore '对应备份目录'。多模块按安装逆序恢复。校验只能检查一致性，不能证明文件来源。安装后重新启动对应进程。
 
-- 本模块里的 `qq-main.js` 是**最新版完整文件**（同时含 B 站分享卡解析，见
-  [bilibili-share-card] 模块）——想只装文字打磨，就只拷 `qq-group-index.ts`，
-  并按本模块 `diffs\qq-main.diff` 挑文字相关行。
-- 文件内中文一律 `\uXXXX` 转义（保持 ASCII）；上游更新后按 diff 对照移植。
+## 对应文件
 
-## License
-
-MIT
+| 仓库文件 | 安装位置 |
+|---|---|
+| qq-group-index.ts | plugins/qq/sub/group/index.ts |
+| qq-main.js | plugins/qq/main.js |

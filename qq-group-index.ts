@@ -70,18 +70,12 @@ function splitText(text, max = 1200, paragraph = false) {
   return chunks;
 }
 function stripChatMarkdown(text) {
-  if (typeof text !== "string" || !/[*_`~#]/.test(text)) return text;
-  const stripped = text
-    .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
-    .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/\*\*\*([^*\n]+)\*\*\*/g, "$1")
-    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-    .replace(/__([^_\n]+)__/g, "$1")
-    .replace(/~~([^~\n]+)~~/g, "$1")
-    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
-  const noItalic = stripped.replace(/(^|[^*])\*([^*\n]{1,60}?)\*(?!\*)/g, (m, pre, body) => /[A-Za-z0-9]$/.test(pre) ? m : pre + body);
-  return noItalic.replace(/\*\*/g, "").replace(/__/g, "");
-}function splitReply(text, max = 1200, options = {}) {
+  if (typeof text !== "string") return text;
+  // Keep code, links, identifiers and arithmetic intact.
+  return text.replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|https?:\/\/\S+|^[ \t]{0,3}#{1,6}[ \t]+|(?<![\w*/])(\*{1,3}|~~)(?=[^\s*~_])([^\n]{1,500}?)(?<![\s*~_])\1(?![\w*/])/gm,
+    (match, marker, body) => marker ? body : match.trimStart().startsWith("#") ? "" : match);
+}
+function splitReply(text, max = 1200, options = {}) {
   const normalized = stripChatMarkdown(String(text ?? "")).replace(/\r\n?/g, "\n");
   if (!normalized.trim()) return [];
   let protect = null;

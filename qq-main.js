@@ -727,9 +727,6 @@ var OneBot = class {
 import { fetch as httpFetch, FormData, ProxyAgent } from "undici";
 
 // src/inbound-share.ts
-import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname as dirname0, join as join0 } from "node:path";
-import { fileURLToPath as fileURLToPath0 } from "node:url";
 var bv = /^BV[A-Za-z0-9]{10}$/;
 var missing = "[\u6536\u5230 B \u7AD9\u5206\u4EAB\u5361\u7247\uFF0C\u4F46\u672A\u627E\u5230\u53EF\u8BC6\u522B\u7684\u89C6\u9891\u94FE\u63A5\u3002]";
 var conflict = "[\u6536\u5230 B \u7AD9\u5206\u4EAB\u5361\u7247\uFF0C\u4F46\u89C6\u9891\u76EE\u6807\u4E0D\u4E00\u81F4\uFF0C\u672A\u91C7\u7528\u94FE\u63A5\u3002]";
@@ -864,33 +861,6 @@ function shortChineseTitle(value) {
   if (!label || label.length > 100 || label.includes("://")) return "";
   return /[\u3400-\u9fff]/.test(label) ? label : "";
 }
-function cardDiag(type, data) {
-  try {
-    const root = pluginRoot || dirname0(fileURLToPath0(import.meta.url));
-    const dir = join0(root, "data"), file = join0(dir, "qq-cards.log");
-    let preview;
-    try {
-      preview = JSON.stringify(data);
-    } catch {
-      preview = String(data);
-    }
-    if (typeof preview !== "string") preview = String(preview);
-    const line = JSON.stringify({ ts: (/* @__PURE__ */ new Date()).toISOString(), type: String(type).slice(0, 64), preview: preview.slice(0, 1500) }) + "\n";
-    mkdirSync(dir, { recursive: true });
-    try {
-      if (statSync(file).size > 200 * 1024) {
-        const bytes = readFileSync(file);
-        let start = Math.max(0, bytes.length - 100 * 1024);
-        const newline = bytes.indexOf(10, start);
-        if (newline >= 0 && newline + 1 < bytes.length) start = newline + 1;
-        writeFileSync(file, bytes.subarray(start));
-      }
-    } catch {
-    }
-    appendFileSync(file, line);
-  } catch {
-  }
-}
 function sharedVideoText(type, data) {
   if (!record(data)) return;
   if (type !== "json" && type !== "ark" && type !== "share") return;
@@ -941,7 +911,6 @@ function sharedVideoText(type, data) {
       }
     }
   }
-  if (!targets.length && knownBili) cardDiag(type, data);
   return render(targets, title, knownBili);
 }
 
@@ -1312,11 +1281,11 @@ function segmentInterval(text3, config, random = Math.random) {
   return Math.min(6e4, Math.round(seconds * 1e3));
 }
 var CHAT_BRACKETS = [["\uFF08", "\uFF09"], ["(", ")"], ["\u3010", "\u3011"], ["[", "]"], ["\u300c", "\u300d"], ["\u300e", "\u300f"], ["\u300a", "\u300b"], ["\u201c", "\u201d"], ["\u2018", "\u2019"]];
-function stripChatMarkdown(text3) {
-  if (typeof text3 !== "string" || !/[*_`~#]/.test(text3)) return text3;
-  const stripped = text3.replace(/```[a-zA-Z0-9_+-]*\n?/g, "").replace(/`([^`\n]+)`/g, "$1").replace(/\*\*\*([^*\n]+)\*\*\*/g, "$1").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1").replace(/~~([^~\n]+)~~/g, "$1").replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
-  const noItalic = stripped.replace(/(^|[^*])\*([^*\n]{1,60}?)\*(?!\*)/g, function (m, pre, body) { return /[A-Za-z0-9]$/.test(pre) ? m : pre + body; });
-  return noItalic.replace(/\*\*/g, "").replace(/__/g, "");
+function stripChatMarkdown(text) {
+  if (typeof text !== "string") return text;
+  // Keep code, links, identifiers and arithmetic intact.
+  return text.replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|https?:\/\/\S+|^[ \t]{0,3}#{1,6}[ \t]+|(?<![\w*/])(\*{1,3}|~~)(?=[^\s*~_])([^\n]{1,500}?)(?<![\s*~_])\1(?![\w*/])/gm,
+    (match, marker, body) => marker ? body : match.trimStart().startsWith("#") ? "" : match);
 }
 function unclosedClosers(text3) {
   const pending = [];
@@ -1341,6 +1310,8 @@ function joinClosingBrackets(parts) {
       if (!closing) break;
       out[out.length - 1] = prev + closing;
       rest = rest.slice(closing.length).replace(/^\s+/, "");
+      // 合并封顶：避免引号/括号密集的长回复被连锁吞成一条。
+      if (Array.from(out[out.length - 1]).length + Array.from(rest).length > 600) break;
     }
     if (rest.trim()) out.push(rest.trim());
   }
@@ -1351,7 +1322,9 @@ function balanceTexts(parts) {
   let pending = "";
   for (const part of parts) {
     const candidate = pending + part;
-    if (unclosedClosers(candidate).length) {
+    // 只把“还没配平括号”的短片段暂存合并；一旦累积过长就冲出发送，
+    // 否则含大量引号/括号的回复会被全部吞成一条（观察到的长回复只剩 1 段）。
+    if (unclosedClosers(candidate).length && Array.from(candidate).length <= 300) {
       pending = candidate;
       continue;
     }
@@ -1364,11 +1337,22 @@ function balanceTexts(parts) {
 }
 function replyPlan(text3, config, llmResult) {
   const stripped = stripChatMarkdown(text3);
-  const cleanText = stripped.trim() ? stripped : text3;
-  const eligible = config.enabled && (!config.onlyLLMResult || llmResult) && Array.from(cleanText).length <= config.maxLength;
-  const texts = (eligible ? balanceTexts(joinClosingBrackets(segmentText(cleanText, config))) : [cleanText]).flatMap((t) => splitText(t));
+  // 兜底剥离历史来源标签（核心已剥过一次，这里防另一条路径漏网）
+  const cleanText = (stripped.trim() ? stripped : text3).replace(/^[\s]*(?:\u3010|\[)\u5386\u53f2\u6765\u6e90[^\]\u3011]*(?:\u3011|\])[\s]*/, "");
+  if (!config.enabled || (config.onlyLLMResult && !llmResult)) {
+    const texts = splitText(cleanText);
+    if (!texts.length || texts.length > 64) throw new QQError("reply_size", "回复为空或过长");
+    return { texts, intervals: texts.map(() => 0) };
+  }
+  // 先按换行切成段落（笔记本来就是分段写的），段内再按句子规则切，最后按长度硬切。
+  const planned = [];
+  for (const para of cleanText.split(/\n+/).map((s) => s.trim()).filter(Boolean)) {
+    if (Array.from(para).length <= config.maxLength) { planned.push(para); continue; }
+    planned.push(...segmentText(para, config));
+  }
+  const texts = balanceTexts(joinClosingBrackets(planned)).flatMap((t) => splitText(t, Math.min(1500, config.maxLength)));
   if (!texts.length || texts.length > 64) throw new QQError("reply_size", "\u56DE\u590D\u4E3A\u7A7A\u6216\u5206\u6BB5\u8D85\u8FC7 64 \u6761\uFF0C\u672A\u53D1\u9001\uFF1B\u8BF7\u8C03\u6574\u5206\u6BB5\u89C4\u5219\u3002");
-  return { texts, intervals: texts.map((t) => eligible ? segmentInterval(t, config) : 0) };
+  return { texts, intervals: texts.map((t) => segmentInterval(t, config)) };
 }
 
 // src/inbound-media.ts
@@ -1414,7 +1398,7 @@ var InboundMedia = class {
       return `[\u539F\u56FE\u5F15\u7528 mediaRef=${result2.mediaRef}\uFF1B\u6709\u6548 ${result2.expiresInSeconds} \u79D2\uFF1B\u4EC5\u6682\u5B58\uFF0C\u5C1A\u672A\u6536\u85CF\u3002\u8981\u770B\u539F\u56FE\u8C03 gallery_view({mediaRef})\uFF0C\u8981\u7559\u4E0B\u8C03 gallery_collect({mediaRef})]`;
     } catch {
       signal.throwIfAborted();
-      return "[\u672C\u56FE\u672A\u53D6\u5F97\u53EF\u7528\u7684\u539F\u56FE\u6536\u85CF\u5F15\u7528\uFF0C\u5C1A\u672A\u6536\u85CF\u3002\u8981\u770B\u539F\u56FE\u8C03 gallery_view({mediaRef})\uFF0C\u8981\u7559\u4E0B\u8C03 gallery_collect({mediaRef})]";
+      return "[本图未取得可用的原图引用，无法查看或收藏。]";
     } finally {
       bounded2.removeEventListener("abort", onAbort);
     }
