@@ -1442,6 +1442,10 @@ function renderedMessage(raw) {
       const faceId = typeof data.id === "number" || typeof data.id === "string" ? String(data.id) : "";
       return faceText({ ...data, id: /^\d{1,8}$/.test(faceId) ? faceId : "" }) ?? "[QQ\u8868\u60C5]";
     }
+    if (type === "json" || type === "ark" || type === "share") {
+      const share = sharedVideoText(type, data);
+      if (share) return share;
+    }
     return Object.hasOwn(mediaLabels, type) ? mediaLabels[type] : "[\u5176\u4ED6\u6D88\u606F]";
   });
   return { text: parts.join("").slice(0, 16e3), atUsers: [...atUsers] };
