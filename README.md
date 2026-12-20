@@ -1,5 +1,10 @@
 # QQ 文字与分享卡片
 
+## 2026.12.20.2 更新与卸载
+
+安装后请保留本目录和鲸鱼 backups 下的安装记录。双击本包的 **卸载补丁.bat**，按编号选择匹配的安装记录，输入大写 YES 确认。自定义目录使用 PowerShell 运行 `.\remove-module.ps1 -Root '鲸鱼目录' -ComfyRoot 'ComfyUI目录'`。先关闭对应程序和守护任务，保留脚本供校验。多个包共享文件时按安装的逆序恢复。恢复前会再次备份，发现未知修改即停止。合集按整次安装还原。没有安装记录时不能自动还原手工覆盖的文件。
+
+
 用于 [QQ 插件](https://github.com/iinukami/whalelife-plugin-qq)。清理展示用 Markdown 时保护代码、链接和标识符。关闭分段后仍有长消息保护。分享卡片不再记录原文。更新后重载 QQ 和群聊模块。与 bilibili-share-card 共用 qq-main.js，diffs 对应 originals 中的历史基线。
 
 ## 安装与恢复
