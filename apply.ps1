@@ -38,6 +38,7 @@ foreach($e in $m.files){
  if((Digest $src) -ne $e.sha256){throw "Damaged package: $path"}
  if($path.StartsWith('comfy/')){$dst=Resolve-Child $ComfyRoot $path.Substring(6)}
  else{$dst=Resolve-Child $Root $path}
+ if(!$Restore -and $e.optionalBase -and !(Test-Path -LiteralPath (Resolve-Child $Root $e.optionalBase) -PathType Leaf)){Write-Output "Skipped optional file: $path";continue}
  $old=Digest $dst
  $wanted=$e.sha256
  if($VerifyOnly){
