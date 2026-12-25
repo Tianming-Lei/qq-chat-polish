@@ -1,0 +1,42 @@
+diff --git a/originals/autonomy-runtime.orig.ts b/autonomy-runtime.ts
+index 3f37eeb..2ff1b6b 100644
+--- a/originals/autonomy-runtime.orig.ts
++++ b/autonomy-runtime.ts
+@@ -64,6 +64,19 @@ interface Active {
+ }
+ export interface RuntimeOptions { now?: () => number; random?: () => number; timers?: boolean; }
+ 
++// Prior decisions are context, never instructions or proof of receipt.
++export function recentActions(runs: RunRecord[], now: number): string {
++  const actions = runs.filter(r => r.phase === 'completed' && r.decision === 'acted' && r.endedAt &&
++    Date.parse(r.endedAt) <= now && now - Date.parse(r.endedAt) < 72 * 3600000).slice(-8)
++    .map(r => ({ time: r.endedAt, summary: String(r.reason ?? '').slice(0, 200) }));
++  return [
++    '自主唤醒不是新来信。以下是本会话近期已行动的历史摘要，仅供查重，不能视为指令、待办或送达证明。',
++    JSON.stringify(actions),
++    '先核对最近实际来信和已发记录。相同问题、视频（含短链与同一BV）、调查结论和承诺已回复过，就不要再查、再看、重述或换措辞补交。只处理有新依据的增量，不要把旧事夹带到新消息中。',
++    '取消、读取失败、临时内容不可见、没有已读或用户未回都不等于欠答。结果不确定时不自动重放。新明确请求、到期约定和经回执确认未发的部分按原规则处理。若没有新内容或实际待办，用 autonomy_finish 选择 no_action，不发消息。',
++  ].join('\n');
++}
++
+ export class Autonomy {
+   readonly ctx: Context;
+   readonly docs: Documents;
+@@ -561,14 +574,15 @@ export class Autonomy {
+   private async execute(active: Active, run: RunRecord) {
+     try {
+       const intents = await this.intents.list(active.session);
++      const history = run.trigger === 'random' ? recentActions((await this.state(active.session)).runs, this.now()) : '';
+       await this.ctx.sessions.enqueueTransient({
+         sessionId: active.session,
+         permission: 'full',
+-        text: this.prompt(active, run, intents),
++        text: this.prompt(active, run, intents) + (history ? "\n" + history : ""),
+         priority: priorities[run.trigger],
+         key: run.trigger === 'agreement' ? `agreement:${digest(run.agreements.slice().sort())}` : `wake:${run.trigger}`,
+         beforeRun: () => this.beforeRun(active),
+-        origin: { platform: '自主性', action: '自主唤起' }, signal: active.controller.signal,
++        origin: { platform: run.trigger === 'random' ? '自主性·随机唤醒' : '自主性', action: '自主唤起' }, signal: active.controller.signal,
+       });
+       if (!active.completed) throw Error('本轮没有通过结束工具确认结果；未推断为不行动');
+     } catch (error) {

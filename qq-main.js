@@ -5021,7 +5021,123 @@ var DesktopAttach = class {
 };
 
 // src/tools.ts
+// Local guard for unsolicited retrospective QQ reports. Keep hashes only, never draft text.
+function reportSignature(text) {
+  const raw = text.normalize("NFKC");
+  const clean = raw.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (clean.length < 12) return;
+  const report = /补交|补上|欠.{0,10}(?:答|账)|结清|旧账|汇报|执行档案|字幕|看完了|复盘|看过了|如实报|查了/.test(raw);
+  if (!report) return;
+  const keys = new Set(), questionKeys = new Set();
+  for (const [, bv] of raw.matchAll(/(?:^|[^A-Za-z0-9])(BV[0-9A-Za-z]{10})(?![0-9A-Za-z])/g)) keys.add(digest(["video", bv]));
+  for (const [, title] of raw.matchAll(/《([^》\n]{6,100})》/g)) {
+    const name=title.replace(/[\p{P}\p{S}\s]/gu,"");
+    if (name.length>=6 && /视频|字幕|看完|时长|B站/i.test(raw)) keys.add(digest(["title",name]));
+  }
+  // A quoted question can reappear in the middle of an unrelated update.
+  const questions = raw.match(/(?:为什么|为何|怎么总)[^？?。！!\n”"」:：]{5,64}/g) ?? [];
+  for (const q of questions) {
+    const subject=q.replace(/^(为什么|为何|怎么总)/,"").replace(/(?:一个|同一条|同一个|总是|一直|老是|我|你|的|了|又|[^\p{L}\p{N}])/gu,"").replace(/重复/g,"反复").replace(/消息$/,"");
+    if (subject.length>=5 && /补|欠|结清|旧账|执行档案|如实报|复盘/.test(raw)) {const key=digest(["question",subject]);keys.add(key);questionKeys.add(key);}
+  }
+  const chunks = new Set();
+  for(let i=0; i+5<=Math.min(clean.length,1200); i++) chunks.add(digest(clean.slice(i,i+5)).slice(0,16));
+  // 64-bit aggregate, never persist individual substrings or their hashes.
+  const weights=new Int32Array(64);
+  for (const h of chunks) {
+    for(let i=0;i<16;i++){
+      const nibble=parseInt(h[i],16);
+      for(let j=0;j<4;j++) weights[4*i+j]+=(nibble>>j)&1 ? 1 : -1;
+    }
+  }
+  const sketch=Array.from({length:16},(_,i)=>{
+    let v=0;
+    for(let j=0;j<4;j++) if(weights[4*i+j]>0) v|=1<<j;
+    return v.toString(16);
+  }).join("");
+  return { sketch, size:clean.length, exact:digest(clean), keys, chunks, questions:questionKeys, report, recap:/字幕|真打开|看完|汇报|补交|欠账|结清/.test(raw) };
+}
+function repeatedReport(a,b) {
+  if (a.exact === b.exact) return true;
+  const overlap=(x,y)=>{let n=0;for(const k of x) if(y.has(k)) n++;return n;};
+  const common=overlap(a.chunks,b.chunks);
+  if (!a.report || !b.report) return false;
+  if (a.keys.size && b.keys.size && !overlap(a.keys,b.keys)) return false;
+  if (Math.min(a.size,b.size)>=90 && Math.min(a.size,b.size)>=0.85*Math.max(a.size,b.size)) {
+    let bits=0;
+    for(let i=0;i<16;i++){
+      let diff=parseInt(a.sketch[i],16)^parseInt(b.sketch[i],16);
+      while(diff){bits++;diff&=diff-1;}
+    }
+    if(bits<=8) return true;
+  }
+  if (common>=25 && common>=0.64*Math.min(a.chunks.size,b.chunks.size)) return true;
+  return overlap(a.keys,b.keys)>0 && (common>=6 || (a.recap && b.recap && (a.keys.size===1 || b.keys.size===1)) || [...a.keys].some(k=>b.keys.has(k) && a.questions?.has(k)));
+}
+function createReportGuard(ctx) {
+  // Only a random wake opts in. Legacy callers, agreements and recovery pass through.
+  const ttl = 36 * 3600000;
+  const file = "random-report-receipts-v1.json";
+  const live = [];
+  let tail = Promise.resolve();
+  const hash = v => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+  const valid = r => r && hash(r.scope) && hash(r.action) && hash(r.exact) && /^[0-9a-f]{16}$/.test(r.sketch) && Number.isInteger(r.size) &&
+    Number.isSafeInteger(r.at) && typeof r.recap === "boolean" &&
+    Array.isArray(r.keys) && r.keys.length <= 24 && r.keys.every(hash) &&
+    Array.isArray(r.questions) && r.questions.length <= 24 && r.questions.every(hash);
+  const blocked = error => ({status:"blocked",confirmed:false,repeatBlocked:true,retryAutomatically:false,error});
+  return async (session,accountId,userId,input,send) => {
+    if (session.origin?.plugin !== "autonomy" || session.origin.action !== "自主唤起" ||
+        session.origin.platform !== "自主性·随机唤醒") return send();
+    const sig = reportSignature(input.text);
+    if (!sig) return send();
+    const scope = digest([session.id,accountId,userId]), action = digest(input.messageId);
+    const job = tail.then(async () => {
+      session.signal?.throwIfAborted();
+      const now = Date.now();
+      const fresh = r => r.at <= now && now - r.at < ttl;
+      let rows;
+      try {
+        const doc = await ctx.config.read(file);
+        if (!Object.keys(doc).length) rows = [];
+        else if (doc.version === 1 && Array.isArray(doc.items) && doc.items.length <= 96 && doc.items.every(valid))
+          rows = doc.items.filter(fresh);
+        else throw Error("invalid ledger");
+      } catch {
+        return blocked("近期主动汇报回执暂时无法核实，本次未发送，不自动重试。");
+      }
+      // Do not persist message text, recipients, draft material or sliding text fragments.
+      const matches = old => old.scope === scope && old.action !== action;
+      const duplicate = live.some(r => fresh(r) && matches(r) && repeatedReport(sig,r.sig)) ||
+        rows.some(r => matches(r) && (r.exact === sig.exact || (sig.report && repeatedReport(sig,{
+          exact:r.exact, sketch:r.sketch, size:r.size, report:true, recap:r.recap, chunks:new Set(),
+          keys:new Set(r.keys), questions:new Set(r.questions)
+        }))));
+      if (duplicate) return blocked("本次未发送。近期已有相同主动汇报。请勿换 ID 或改写重发，只处理独立新增内容，否则结束本轮。");
+      session.signal?.throwIfAborted();
+      const receipt = await send();
+      if (receipt.status !== "sent" || receipt.confirmed !== true) return receipt;
+      const at = Date.now();
+      live.push({scope,action,sig,at});
+      if (live.length > 48) live.shift();
+      const item = {scope,action,at,exact:sig.exact,sketch:sig.sketch,size:sig.size,recap:sig.recap,
+        keys:[...sig.keys].slice(0,24),questions:[...sig.questions].slice(0,24)};
+      try {
+        const items=rows.filter(r=>r.scope!==scope || r.action!==action);
+        items.push(item);
+        await ctx.config.save(file,{version:1,items:items.slice(-96)});
+      } catch {
+        // A lost secondary receipt must never turn a confirmed send into a retry.
+        return {...receipt,repeatHistoryUnavailable:true};
+      }
+      return receipt;
+    });
+    tail = job.then(()=>{},()=>{});
+    return job;
+  };
+}
 function registerQQTools(ctx, current) {
+  const guardReport = createReportGuard(ctx);
   const runtime = (allowOffline = false) => {
     ctx.signal.throwIfAborted();
     const value = current();
@@ -5096,11 +5212,13 @@ function registerQQTools(ctx, current) {
         if (Object.keys(input).some((k) => !["userId", "messageId", "text"].includes(k)) || typeof input.userId !== "string" || typeof input.messageId !== "string" || !input.messageId.trim() || input.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(input.messageId) || typeof input.text !== "string" || !input.text.trim() || Array.from(input.text).length > 32e3)
           throw new QQError("input", "\u53D1\u9001\u53C2\u6570\u65E0\u6548\uFF0C\u987B\u63D0\u4F9B\u660E\u786E QQ \u53F7\u3001\u7A33\u5B9A messageId \u548C\u975E\u7A7A\u6587\u5B57\u3002");
         const userId = account(input.userId);
-        const result2 = await value.sendText(
-          { userId, messageId: `model:${digest([session.id, input.messageId])}`, text: input.text },
-          { sessionId: session.id, signal: session.signal, modelGenerated: true, transient: session.transientContext === true }
-        );
-        return { ...result2, userId, actionId: input.messageId, confirmed: result2.status === "sent", retryAutomatically: false };
+        return await guardReport(session,value.config.accountId,userId,input,async()=>{
+          const result2 = await value.sendText(
+            { userId, messageId: `model:${digest([session.id, input.messageId])}`, text: input.text },
+            { sessionId: session.id, signal: session.signal, modelGenerated: true, transient: session.transientContext === true }
+          );
+          return { ...result2, userId, actionId: input.messageId, confirmed: result2.status === "sent", retryAutomatically: false };
+        });
       } catch (error) {
         return failure(error, session);
       }

@@ -1,6 +1,6 @@
 {
   "module": "qq-chat-polish",
-  "version": "2026.12.20.3",
+  "version": "2026.12.26.1",
   "files": [
     {
       "source": "qq-group-index.ts",
@@ -17,8 +17,10 @@
     {
       "source": "qq-main.js",
       "path": "plugins/qq/main.js",
-      "sha256": "877f4cfec5586a27177cf0290dff1812e843b88a3e8b1b11cee5b7b70097ef76",
+      "sha256": "2c79b08e08342114978845df505a4d43cacdfb2468b864e13d20a6f1e7fbc602",
       "accept": [
+        "2c79b08e08342114978845df505a4d43cacdfb2468b864e13d20a6f1e7fbc602",
+        "7e22467004599b5a62f542277d9c110895ef277f5c9d416c8a14d929e1701ec4",
         "877f4cfec5586a27177cf0290dff1812e843b88a3e8b1b11cee5b7b70097ef76",
         "1f48e09ae65ce975a52a64055d81d1fb06f80b918df00c4b685b4822fa8e7f64",
         "02b2b1d40e4adff6ef820caafee1a328aa061182428352f09b05457168bc3c9e",
@@ -27,6 +29,18 @@
         "f66016999ed6245ada8a74b8b7051e2668309d79cba775f399e9ea8bf8fb3483"
       ],
       "create": false
+    },
+    {
+      "source": "autonomy-runtime.ts",
+      "path": "plugins/autonomy/src/runtime.ts",
+      "sha256": "e5847b4d17669540a748e2af1fa268044f3cb92b63901631272590fa4b48947d",
+      "accept": [
+        "e5847b4d17669540a748e2af1fa268044f3cb92b63901631272590fa4b48947d",
+        "9ce8ddacf7f57c33e4836f73557ed770141827dccdf1e779c93c34c2300a029c",
+        "a41a5198057ae02286cd1f967362dcecfcfa1fc70f20c6102a0635ffc279c211"
+      ],
+      "create": false,
+      "optionalBase": "plugins/autonomy/src/runtime.ts"
     }
   ]
 }
