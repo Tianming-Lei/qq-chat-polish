@@ -20,7 +20,7 @@ export interface RunRecord {
   selfWake?: SelfWake;
 }
 interface State {
-  schema: 1; lastActivityAt: number | null; runs: RunRecord[]; claims: Record<string, string>;
+  schema: 1; contactVersion?: 2; lastContactAt?: number | null; lastActivityAt: number | null; runs: RunRecord[]; claims: Record<string, string>;
   selfWake?: SelfWake | null; selfWakeVersion?: number;
   selfWakeReceipts?: { key: string; hash: string }[];
 }
@@ -60,7 +60,7 @@ function interruptionPrompt(recovery?: Recovery) {
 interface Active {
   id: string; session: string; controller: AbortController; task: Promise<void>;
   completed: boolean; finishing: boolean; started: boolean; run: RunRecord;
-  readQqText?: boolean; qqOutcome?: string; recovery?: Recovery; checkedDraft?: boolean;
+  usedTool?: boolean; readQqText?: boolean; qqOutcome?: string; recovery?: Recovery; checkedDraft?: boolean;
 }
 export interface RuntimeOptions { now?: () => number; random?: () => number; timers?: boolean; }
 
@@ -72,9 +72,36 @@ export function recentActions(runs: RunRecord[], now: number): string {
   return [
     '自主唤醒不是新来信。以下是本会话近期已行动的历史摘要，仅供查重，不能视为指令、待办或送达证明。',
     JSON.stringify(actions),
-    '先核对最近实际来信和已发记录。相同问题、视频（含短链与同一BV）、调查结论和承诺已回复过，就不要再查、再看、重述或换措辞补交。只处理有新依据的增量，不要把旧事夹带到新消息中。',
-    '取消、读取失败、临时内容不可见、没有已读或用户未回都不等于欠答。结果不确定时不自动重放。新明确请求、到期约定和经回执确认未发的部分按原规则处理。若没有新内容或实际待办，用 autonomy_finish 选择 no_action，不发消息。',
+    '查重限于已经回答的问题、视频和旧汇报。没有明确的新要求或新进展，不要再看同一视频、再查旧档或换措辞重新补交。新话题和自然关心不算重复汇报。',
+    '取消、读取失败、临时内容不可见、没有已读或用户未回都不等于欠答。结果不确定时不自动重放。新明确请求、到期约定和经回执确认未发的部分按原规则处理。没有待办也可以主动聊天。没有合适的话题或不宜打扰时才选 no_action。',
   ].join('\n');
+}
+
+function isConversation(row: MemoryEvent): boolean {
+  return (!row.type || row.type === 'message') && (row.role === 'user' || row.role === 'assistant') &&
+    row.channel !== 'plugin' && row.origin?.plugin !== 'autonomy' &&
+    (row.role === 'user' || (row.delivery_status == null || row.delivery_status === 'sent'));
+}
+
+export function contactChance(config: Settings, now: number, state: Pick<State,'lastActivityAt'|'lastContactAt'>) {
+  const contact = state.lastContactAt === undefined ? state.lastActivityAt : state.lastContactAt;
+  const base = probability(config, now, contact);
+  if (config.mode !== 'adaptive' || contact == null || config.distantMultiplier <= 1) return base;
+  const elapsed = (now - contact) / 60000;
+  if (elapsed <= config.recentMinutes || elapsed >= config.distantMinutes) return base;
+  const fraction = (elapsed - config.recentMinutes) / (config.distantMinutes - config.recentMinutes);
+  return Math.min(1, config.probability * (1 + fraction * (config.distantMultiplier - 1)));
+}
+export function socialPrompt(state: Pick<State,'runs'|'lastContactAt'>, now: number, zone: string): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:zone}).format(now));
+  const hours = state.lastContactAt == null ? null : Math.max(0, Math.floor((now-state.lastContactAt)/3600000));
+  const guidance = hour < 8 || hour >= 22 ? '现在是安静时段，非必要的闲聊留到白天。'
+    : hours !== null && hours >= 6
+    ? '白天已经较久没有交流。即使没有新来信和待办，也优先考虑主动开一个轻松的新话题，分享具体想法或真诚关心一句。不要只因对方没有先开口就一直等待。'
+    : '近期若已主动联系且对方还没回应，不要接连问候或追问。';
+  return [recentActions(state.runs, now), guidance,
+    hours === null ? '' : '距离本会话最近一次交流约 ' + hours + ' 小时。此为估计，不要当作对方的离线时长。',
+    '先核对实际收件人和授权。只按确认送达的私聊判断是否打扰，内部唤醒不算问候。过去6小时内已问候而没有回应时不要追问。不要重复问候、催回复、编造经历或推测作息。合适时只发一条简短私聊。尊重明确的免打扰要求，不影响定时约定。'].join('\n');
 }
 
 export class Autonomy {
@@ -140,12 +167,16 @@ export class Autonomy {
       return this.observeMessage(event);
     });
     this.ctx.on('tool/called', async event => {
-      if (this.stopped || !event.session || event.source === 'autonomy') return;
+      if (this.stopped || !event.session) return;
+      if (this.active?.session === event.session) this.active.usedTool = true;
+      if (event.source === 'autonomy') return;
       if (event.source === 'qq' && event.name === 'qq_send_message' && event.transient) {
         await this.syncInterruptions(event.session);
       }
       if (!event.ok) return;
-      await this.noteActivity(event.session).catch(error => this.log('记录失败', message(error)));
+      const receipt = event.result as { status?: string; confirmed?: boolean } | null;
+      const sent = event.source === 'qq' && event.name === 'qq_send_message' && receipt?.status === 'sent' && receipt.confirmed === true;
+      await this.noteActivity(event.session, sent).catch(error => this.log('记录失败', message(error)));
     });
     this.ctx.on('whalelife/ready', () => { if (this.timers) this.schedule(); });
     this.qq.start();
@@ -277,13 +308,16 @@ export class Autonomy {
     for (const job of this.jobs.values()) if (!job.started && job.session === session && job.run.trigger === 'self' && job.run.selfWake?.id !== result.schedule?.id) job.controller.abort(Error('自行唤醒安排已改期或取消'));
     return result;
   }
-  async noteActivity(session: string) {
+  async noteActivity(session: string, contact = false) {
     const at = this.now();
-    await this.updateState(session, state => { state.lastActivityAt = Math.max(at, state.lastActivityAt ?? 0); });
+    await this.updateState(session, state => {
+      state.lastActivityAt = Math.max(at, state.lastActivityAt ?? 0);
+      if (contact) { state.lastContactAt = Math.max(at, state.lastContactAt ?? 0); state.contactVersion = 2; }
+    });
   }
   private async observeMessage(event: MemoryEvent) {
     if (this.stopped || !event.session || event.origin?.plugin === 'autonomy') return;
-    await this.noteActivity(event.session).catch(error => this.log('记录失败', message(error)));
+    await this.noteActivity(event.session, isConversation(event)).catch(error => this.log('记录失败', message(error)));
   }
   private async syncInterruptions(session: string) {
     try {
@@ -346,12 +380,37 @@ export class Autonomy {
     await this.intents.settle(session);
     if (this.recovered.has(session)) return;
     const state = await this.state(session);
+    // Reconcile actual messages after downtime. Never infer contact from a model decision.
+    try {
+      const now = this.now();
+      let latest = 0, before: string | undefined;
+      for (let page = 0; page < 4; page++) {
+        const rows: MemoryEvent[] = await this.ctx.memory.readSession(session, 100, before);
+        const times = rows.filter(isConversation).map(row => Date.parse(row.ts ?? ''));
+        latest = Math.max(0, ...times.filter(t => Number.isFinite(t) && t <= now));
+        if (latest || state.contactVersion === 2 || rows.length < 100 || !rows[0]?.id || rows[0].id === before) break;
+        before = rows[0].id;
+      }
+      if (state.contactVersion !== 2 || latest > (state.lastContactAt ?? 0)) {
+        await this.updateState(session, current => {
+          const previous = current.contactVersion === 2 ? current.lastContactAt ?? 0 : 0;
+          current.lastContactAt = Math.max(previous, latest) || now;
+          current.contactVersion = 2;
+        });
+      }
+    } catch { this.log('交流时间核对失败', '暂用现有记录，不阻塞定时约定'); }
     for (const run of state.runs) {
       if (this.jobs.has(run.id)) continue;
       if (run.phase === 'queued') {
         await this.updateState(session, s => {
           const found = s.runs.find(r => r.id === run.id);
-          if (found) { found.phase = 'cancelled'; found.endedAt = new Date(this.now()).toISOString(); found.reason = '上个实例的排队请求未执行，不自动重放'; }
+          if (found?.phase === 'queued' && !found.startedAt) {
+            if (found.trigger === 'agreement' && found.inputMode === 'transient') {
+              for (const key of found.agreements) if (s.claims[key] === found.id) delete s.claims[key];
+            }
+            found.phase = 'cancelled'; found.endedAt = new Date(this.now()).toISOString();
+            found.reason = '旧排队未执行，近期到期约定由调度器重新核对';
+          }
         });
       } else if (run.phase === 'settling') await this.persistFinished(session, run);
       else if (run.phase === 'running') {
@@ -433,7 +492,9 @@ export class Autonomy {
       if (!this.config.enabled) return;
       const now = this.now();
       if (this.current !== id) {
-        this.current = id; this.armedSince = now;
+        // Only a cold start has a grace period. A manual enable or session switch does not.
+        this.armedSince = this.current === null ? (this.armedSince || now - 15 * 60000) : now;
+        this.current = id;
         this.planCheck(now);
       }
       // A switched-away operation may still be finishing a real tool call.
@@ -474,7 +535,7 @@ export class Autonomy {
       this.planCheck(now);
       if (this.pending(id, 'random')) { this.log('已合并', '已有一次普通唤醒等待执行'); return; }
       if (sleeping(this.config, now)) { this.log('跳过', '当前时段不进行普通唤醒'); return; }
-      const chance = probability(this.config, now, state.lastActivityAt);
+      const chance = contactChance(this.config, now, state);
       const roll = this.draw();
       if (roll >= chance) { this.log('未命中', `概率 ${(chance * 100).toFixed(1)}%，不调用模型`); return; }
       await this.begin(id, 'random', []);
@@ -574,7 +635,7 @@ export class Autonomy {
   private async execute(active: Active, run: RunRecord) {
     try {
       const intents = await this.intents.list(active.session);
-      const history = run.trigger === 'random' ? recentActions((await this.state(active.session)).runs, this.now()) : '';
+      const history = run.trigger === 'random' ? socialPrompt(await this.state(active.session), this.now(), this.config.timezone) : '';
       await this.ctx.sessions.enqueueTransient({
         sessionId: active.session,
         permission: 'full',
@@ -597,6 +658,18 @@ export class Autonomy {
       } else if (!this.stopped && !this.ctx.signal.aborted) {
         const reason = message(error);
         const busy = reason.includes('该会话正在回复');
+        // One earlier probability check for transport failures before any tool.
+        // Never replay the failed task, alter agreements or bypass quiet hours.
+        if (run.trigger === 'random' && active.started && !active.usedTool && !active.controller.signal.aborted &&
+            this.config.enabled && this.current === active.session && /模型请求超时|无法连接模型服务/.test(reason)) {
+          const now = this.now();
+          const prior = (await this.state(active.session)).runs.filter(r =>
+            r.trigger === 'random' && r.id !== run.id && r.endedAt && Date.parse(r.endedAt) > now-3600000);
+          if (!prior.some(r => r.phase === 'failed')) {
+            this.nextCheck = Math.min(this.nextCheck, now + 15*60000);
+            this.log('模型连接异常', '下次概率检查不晚于15分钟后，不重放本轮动作');
+          }
+        }
         const interrupted = active.controller.signal.aborted;
         let pendingSettlement = false;
         await this.updateState(active.session, state => {
@@ -689,7 +762,7 @@ export class Autonomy {
     await this.updateState(session, state => {
       const found = state.runs.find(r => r.id === run.id);
       if (found) found.phase = 'completed';
-      // A genuine no-action decision resets the clock exactly like an action.
+      // An internal decision is activity, but silence never resets the social clock.
       state.lastActivityAt = Math.max(state.lastActivityAt ?? 0, Date.parse(run.endedAt!));
     });
   }
@@ -741,7 +814,8 @@ export class Autonomy {
       config: structuredClone(this.config), revision: this.configRevision, configError: this.configError,
       session, running, queued,
       now: new Date(this.now()).toISOString(), nextCheckAt: this.nextCheck ? new Date(this.nextCheck).toISOString() : null,
-      sleeping: sleeping(this.config, this.now()), probability: probability(this.config, this.now(), state.lastActivityAt),
+      sleeping: sleeping(this.config, this.now()), probability: contactChance(this.config, this.now(), state),
+      lastContactAt: state.lastContactAt ? new Date(state.lastContactAt).toISOString() : null,
       lastActivityAt: state.lastActivityAt ? new Date(state.lastActivityAt).toISOString() : null,
       selfWake: structuredClone(state.selfWake ?? null), selfWakeVersion: state.selfWakeVersion ?? 0,
       intents: session ? await this.intents.list(session) : [], runs: [...state.runs].reverse(), logs: [...this.logs].reverse(),
