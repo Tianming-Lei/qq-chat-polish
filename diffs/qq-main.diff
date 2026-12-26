@@ -1,5 +1,5 @@
 diff --git a/originals/qq-main.orig.js b/qq-main.js
-index 47a9462..0c2cba4 100644
+index 47a9462..6664108 100644
 --- a/originals/qq-main.orig.js
 +++ b/qq-main.js
 @@ -746,6 +746,11 @@ function part(params) {
@@ -278,7 +278,35 @@ index 47a9462..0c2cba4 100644
      return Object.hasOwn(mediaLabels, type) ? mediaLabels[type] : "[\u5176\u4ED6\u6D88\u606F]";
    });
    return { text: parts.join("").slice(0, 16e3), atUsers: [...atUsers] };
-@@ -4868,7 +5021,136 @@ var DesktopAttach = class {
+@@ -4158,7 +4311,26 @@ function segmentation(){return {enabled:byId('segEnabled').checked,onlyLLMResult
+ function segmentationMode(){byId('segOptions').hidden=!byId('segEnabled').checked;byId('segIntervalLabel').hidden=byId('segIntervalMethod').value!=='random';byId('segLogLabel').hidden=byId('segIntervalMethod').value!=='log'}
+ function loadSegmentation(v){byId('segEnabled').checked=v.enabled;byId('segOnlyLLM').checked=v.onlyLLMResult;for(const [id,key] of [['segMaxLength','maxLength'],['segRegex','regex'],['segCleanupRegex','cleanupRegex'],['segIntervalMethod','intervalMethod'],['segInterval','interval'],['segLogBase','logBase']])byId(id).value=v[key];segmentationMode()}
+ function mode(){const m=byId('connectionMode').value;for(const id of ['wsUrl','accessToken','clearToken'])byId(id).closest('label').style.display=m==='external'?'':'none';byId('qqPath').closest('label').style.display=m==='desktop'?'':'none';byId('desktopPanel').hidden=m!=='desktop';byId('attachPanel').hidden=m!=='attach';byId('accountId').readOnly=m==='attach';byId('modeHint').textContent=m==='attach'?'\u9009\u62E9\u5DF2\u7ECF\u767B\u5F55\u7684\u684C\u9762\u8D26\u53F7\uFF0C\u5171\u7528\u73B0\u6709\u767B\u5F55\uFF1B\u5173\u95ED\u8FDE\u63A5\u4E0D\u4F1A\u9000\u51FA\u684C\u9762 QQ\u3002':m==='desktop'?'\u4E0E\u684C\u9762 QQ \u5171\u7528\u540C\u4E00\u4E2A\u8D26\u53F7\u548C\u767B\u5F55\uFF0C\u63D2\u4EF6\u542F\u505C\u4E0D\u9000\u51FA\u684C\u9762 QQ\u3002':m==='managed'?'\u53E6\u5F00\u4E00\u4E2A\u540E\u53F0 QQ\uFF0C\u4F7F\u7528\u72EC\u7ACB\u767B\u5F55\u8D44\u6599\uFF1B\u540C\u8D26\u53F7\u53EF\u80FD\u4E0E\u684C\u9762\u767B\u5F55\u51B2\u7A81\u3002':'\u8FDE\u63A5\u5DF2\u7ECF\u8FD0\u884C\u7684\u534F\u8BAE\u7AEF\uFF1B\u63D2\u4EF6\u4E0D\u7BA1\u7406\u5916\u90E8\u7A0B\u5E8F\u7684\u542F\u505C\u3002';byId('accountHint').textContent=m==='attach'?'\u8FDE\u63A5\u65F6\u81EA\u52A8\u586B\u5165\u6240\u9009\u8D26\u53F7\u3002':m==='managed'?'\u53EF\u7559\u7A7A\uFF0C\u626B\u7801\u540E\u8BC6\u522B\uFF1B\u586B\u5199\u540E\u53EA\u5141\u8BB8\u8BE5\u8D26\u53F7\u767B\u5F55\u3002':'\u586B\u5199\u684C\u9762\u6216\u5DF2\u6709\u534F\u8BAE\u7AEF\u5B9E\u9645\u767B\u5F55\u7684\u673A\u5668\u4EBA QQ \u53F7\u3002';}
+-function options(id,items){const s=byId(id);s.replaceChildren(new Option(id==='visionModelId'?'\u672A\u914D\u7F6E\u8F85\u52A9\u6A21\u578B':'\u8BF7\u9009\u62E9',''));for(const x of items)s.add(new Option(x.name,x.id));}
++async function pickLocalVision(select) {
++  const response = await fetch('/plugins/vision/state', {cache:'no-store',redirect:'error'});
++  if (!response.ok) throw Error('请先启用视听理解插件。');
++  const data = await response.json();
++  const chosen = data.config?.visualUnderstanding;
++  if (!chosen?.modelId || chosen.backend !== 'ollama' || !data.status?.localVision?.configured || data.applying || data.pendingReload)
++    throw Error('请先在视听理解中选择本地 Ollama 模型并应用。');
++  const option = Array.from(select.options).find(o => o.value === chosen.modelId);
++  if (!option || option.disabled || option.dataset.callable === 'false') throw Error('当前服务不能使用该模型，请检查配置。');
++  select.value = option.value;
++  select.dispatchEvent(new Event('input', {bubbles:true}));
++  return '已选中 ' + option.textContent + '，核对后请保存。';
++}
++const pickVision=document.createElement('button'),pickStatus=document.createElement('small');
++pickVision.type='button';
++pickVision.textContent='选用视听理解的本地模型';
++pickStatus.setAttribute('role','status');
++byId('visionModelId').closest('label').after(pickVision,pickStatus);
++pickVision.onclick=async()=>{pickVision.disabled=true;try{pickStatus.textContent=await pickLocalVision(byId('visionModelId'));}catch(e){pickStatus.textContent=e.message;}finally{pickVision.disabled=false;}};
++function options(id,items){const s=byId(id);s.replaceChildren(new Option(id==='visionModelId'?'\u672A\u914D\u7F6E\u8F85\u52A9\u6A21\u578B':'\u8BF7\u9009\u62E9',''));for(const x of items){const opt=new Option(id==='visionModelId'?x.name+' · '+x.model:x.name,x.id);opt.dataset.callable=String(x.callable);s.add(opt);}}
+ function status(v){byId('mergeStatus').textContent=v.incomingMerge?.supported===false?'\u5F53\u524D\u5BBF\u4E3B\u4E0D\u652F\u6301\u5904\u7406\u4E2D\u8FFD\u52A0\uFF0C\u4ECD\u6309\u539F\u65B9\u5F0F\u9010\u6761\u56DE\u590D\u3002':v.incomingMerge?.enabled===false?'\u5DF2\u5173\u95ED\u5408\u5E76\uFF0C\u6309\u539F\u65B9\u5F0F\u9010\u6761\u56DE\u590D\u3002':v.incomingMerge?.supported?'\u5DF2\u542F\u7528\u5904\u7406\u4E2D\u8FFD\u52A0\u3002':'\u8FDE\u63A5\u540E\u68C0\u67E5\u53EF\u7528\u6027\u3002';byId("galleryOptions").hidden=v.mediaBridge?.mode!=="builtin";byId("galleryStatus").textContent=v.mediaBridge?.active?"\u56FE\u5E93\u53EF\u7528\uFF1A\u5979\u53EF\u4EE5\u6536\u85CF\u548C\u53D1\u9001\u56FE\u7247\uFF0C\u52A8\u56FE\u4FDD\u7559\u539F\u56FE\u3002":v.mediaBridge?.mode==="legacy"?"\u65E7\u5BBF\u4E3B\u901A\u8FC7\u63D2\u4EF6\u7BA1\u7406\u542F\u505C\u56FE\u5E93\u63A5\u5165\u3002":v.mediaBridge?.enabled===false?"\u5DF2\u5173\u95ED QQ \u7684\u56FE\u5E93\u4F7F\u7528\uFF0C\u8BC6\u56FE\u548C\u804A\u5929\u4ECD\u53EF\u4F7F\u7528\u3002":"\u56FE\u5E93\u6682\u4E0D\u53EF\u7528\uFF0C\u542F\u7528\u6216\u6062\u590D\u56FE\u5E93\u540E\u4F1A\u81EA\u52A8\u63A5\u5165\uFF1B\u8BC6\u56FE\u548C\u804A\u5929\u4ECD\u53EF\u4F7F\u7528\u3002";const names={online:'\u5DF2\u8FDE\u63A5',connecting:'\u8FDE\u63A5\u4E2D',disconnected:'\u7B49\u5F85\u8FDE\u63A5',stopped:'\u5DF2\u505C\u6B62',unconfigured:'\u7B49\u5F85\u914D\u7F6E',disabled:'\u8FDE\u63A5\u5DF2\u5173\u95ED',preparing:'\u6B63\u5728\u6821\u9A8C\u6258\u7BA1\u7EC4\u4EF6',starting:'\u6B63\u5728\u542F\u52A8\u6258\u7BA1\u7EC4\u4EF6',waiting_login:'\u7B49\u5F85 QQ \u626B\u7801\u767B\u5F55',failed:'\u6258\u7BA1\u7EC4\u4EF6\u5DF2\u505C\u6B62'};byId('status').textContent=(names[v.state]||v.state)+(v.engine?.accountId?' \xB7 QQ '+v.engine.accountId:'')+(v.error?' \xB7 '+v.error:'');const waiting=v.engine?.state==='waiting_login',qr=waiting?v.engine.qrCode:'';byId('loginPanel').hidden=!['preparing','starting','waiting_login'].includes(v.engine?.state);byId('refreshQR').disabled=!waiting;byId('loginQR').hidden=!qr;byId('loginHint').textContent=[v.engine?.loginNotice,qr?'\u8BF7\u7528\u673A\u5668\u4EBA\u8D26\u53F7\u7684\u624B\u673A QQ \u626B\u7801\uFF0C\u5E76\u5728\u624B\u673A\u4E0A\u786E\u8BA4\u767B\u5F55\u3002':(v.engine?.error||(waiting?'\u4E8C\u7EF4\u7801\u5C1A\u672A\u751F\u6210\uFF0C\u53EF\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u91CD\u65B0\u83B7\u53D6\u3002':'\u6B63\u5728\u51C6\u5907\u626B\u7801\u767B\u5F55\uFF0C\u8BF7\u7A0D\u5019\u2026'))].filter(Boolean).join(' ');if(qr)byId('loginQR').src=qr;else byId('loginQR').removeAttribute('src');byId('recent').replaceChildren(...(v.recent||[]).slice(0,6).map(n=>{const li=document.createElement('li');li.textContent=new Date(n.at).toLocaleTimeString()+' \xB7 '+n.status+(n.messageId?' \xB7 \u6D88\u606F '+n.messageId:'')+(n.detail?' \xB7 '+n.detail:'');return li}));}
+ async function load(){const v=await api('config');current=v.config;revision=v.revision;options('visionModelId',v.models.filter(m=>['chat','custom'].includes(m.type)));options('sttModelId',v.models.filter(m=>m.type==='stt'));for(const key of fields)byId(key).value=current[key];byId('allowedUsers').value=current.allowedUsers.join('\\n');byId('mediaHosts').value=current.mediaHosts.join('\\n');byId('enabled').checked=current.enabled;byId('galleryEnabled').checked=current.galleryEnabled!==false;byId('mergeIncoming').checked=current.mergeIncoming!==false;byId('tokenState').textContent=current.hasAccessToken?'\u5DF2\u4FDD\u5B58\u4EE4\u724C\uFF0C\u7559\u7A7A\u53EF\u4FDD\u7559':'\u5C1A\u672A\u4FDD\u5B58\u4EE4\u724C';loadSegmentation(current.segmentedReply);mode();status(v.status);}
+ byId('form').onsubmit=async e=>{e.preventDefault();byId('save').disabled=true;try{const config={...current,segmentedReply:segmentation()};delete config.hasAccessToken;for(const key of fields)config[key]=byId(key).type==='number'?Number(byId(key).value):byId(key).value;config.enabled=byId('enabled').checked;config.galleryEnabled=byId('galleryEnabled').checked;config.mergeIncoming=byId('mergeIncoming').checked;config.allowedUsers=byId('allowedUsers').value.split(/[\\s,\uFF0C]+/).filter(Boolean);config.mediaHosts=byId('mediaHosts').value.split(/[\\s,\uFF0C]+/).filter(Boolean);config.accessToken=byId('accessToken').value;await api('config',{revision,config,clearToken:byId('clearToken').checked});byId('accessToken').value='';byId('clearToken').checked=false;await load();byId('notice').textContent='\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002';}catch(error){byId('notice').textContent=error.message}finally{byId('save').disabled=false}};
+@@ -4868,7 +5040,136 @@ var DesktopAttach = class {
  };
  
  // src/tools.ts
@@ -415,7 +443,7 @@ index 47a9462..0c2cba4 100644
    const runtime = (allowOffline = false) => {
      ctx.signal.throwIfAborted();
      const value = current();
-@@ -4943,11 +5225,13 @@ function registerQQTools(ctx, current) {
+@@ -4943,11 +5244,13 @@ function registerQQTools(ctx, current) {
          if (Object.keys(input).some((k) => !["userId", "messageId", "text"].includes(k)) || typeof input.userId !== "string" || typeof input.messageId !== "string" || !input.messageId.trim() || input.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(input.messageId) || typeof input.text !== "string" || !input.text.trim() || Array.from(input.text).length > 32e3)
            throw new QQError("input", "\u53D1\u9001\u53C2\u6570\u65E0\u6548\uFF0C\u987B\u63D0\u4F9B\u660E\u786E QQ \u53F7\u3001\u7A33\u5B9A messageId \u548C\u975E\u7A7A\u6587\u5B57\u3002");
          const userId = account(input.userId);
