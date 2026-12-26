@@ -1294,7 +1294,7 @@ ${reference}` : "");
       else if (part2.quote) text3.push(`[\u5F15\u7528\u9644\u56FE ${start}]`);
       if (offer) {
         const reference = await offer(source.bytes, source.mime, part2.index);
-        if (reference) text3.push(first ? reference.replace(/要看原图调 .*$/, "仅在用户明确要求时用于收藏，不能当作图库 id。]") : reference);
+        if (reference) text3.push(first ? reference.replace(/要看原图调 .*$/, "已附识图结果，无需重复查看。重看或核验时用图库查看工具的 mediaRef 字段，不能当作已收藏的图库 id。仅在用户明确要求时收藏。]") : reference);
       }
     }
     if (first && groups.length) {
