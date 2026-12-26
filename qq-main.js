@@ -5025,9 +5025,17 @@ var DesktopAttach = class {
 function reportSignature(text) {
   const raw = text.normalize("NFKC");
   const clean = raw.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  if (clean.length < 12) return;
+  // Match complete casual greetings only. Keep follow-up questions with new content separate.
+  const hello = raw.toLowerCase().replace(/^[\p{L}\p{N}]{1,6}[\s,，、~～]+(?=(?:早安|早上好|晚上好|午安|晚安|你好|最近|今天|在吗|吃饭了吗))/u,"").replace(/[^\p{L}\p{N}]/gu,"").replace(/^(?:嗨|哈喽|嘿|你好|hello|hi)(?=.{2,})/u,"").replace(/[呀啊啦呢哦哟哈]+$/u,"");
+  const greeting = /^(?:早|早上好|早安|上午好|中午好|午安|下午好|晚上好|晚安|你好|嗨|嘿|哈喽|hi|hello|在吗|在不在|最近好吗|最近还好吗|吃了吗|吃饭了吗|(?:今天|这两天|最近|今天一天)(?:过得|过的)?(?:怎么样|如何|还好吗)(?:有没有(?:什么|啥)?(?:有趣|开心|好玩|新鲜)的?事(?:情|儿)?)?|在忙吗|忙不忙|在干嘛|在干什么|睡了吗|睡了没|好久不见)$/u.test(hello);
+  const video = /(?:^|[^A-Za-z0-9])BV[0-9A-Za-z]{10}(?![A-Za-z0-9])/.test(raw);
+  const recapVideo = video && /看完|看了|看过|刷了|刷完|重温|讲了|剧情|主要讲|讲的是|总结|内容是|再看|又看|复述|字幕|视频.{0,6}说的是/.test(raw);
+  if (!greeting && !recapVideo && clean.length < 12) return;
   const report = /补交|补上|欠.{0,10}(?:答|账)|结清|旧账|汇报|执行档案|字幕|看完了|复盘|看过了|如实报|查了/.test(raw);
-  if (!report) return;
+  if (!report && !greeting && !recapVideo) return;
+  // New information about the same clip may pass. A vague "updated report" is not evidence.
+  const update = /(?:新增|新加|补充了|补上了|更新了?|发布了?|上线了?|修正了?|更正了?|纠正了?|修复了?|修改了?).{0,15}(?:字幕|翻译|误译|勘误|错误|时间轴|片段|音轨|章节|画质|分[ＰP]|更正声明)|(?:官方|作者|UP主|字幕|翻译|误译|时间轴|音轨|错误|章节).{0,10}(?:已修正|已更正|已更新|已纠正|已修复|改为|改成|发布勘误|新增了)/i.test(raw);
+  const normalized = greeting ? hello.replace(/^(?:早上好|早安)$/u,"早").replace(/^(?:吃了吗)$/u,"吃饭了吗").replace(/^(?:在不在)$/u,"在吗") : clean;
   const keys = new Set(), questionKeys = new Set();
   for (const [, bv] of raw.matchAll(/(?:^|[^A-Za-z0-9])(BV[0-9A-Za-z]{10})(?![0-9A-Za-z])/g)) keys.add(digest(["video", bv]));
   for (const [, title] of raw.matchAll(/《([^》\n]{6,100})》/g)) {
@@ -5055,14 +5063,18 @@ function reportSignature(text) {
     for(let j=0;j<4;j++) if(weights[4*i+j]>0) v|=1<<j;
     return v.toString(16);
   }).join("");
-  return { sketch, size:clean.length, exact:digest(clean), keys, chunks, questions:questionKeys, report, recap:/字幕|真打开|看完|汇报|补交|欠账|结清/.test(raw) };
+  return { greeting, update, sketch, size:clean.length, exact:digest(normalized), keys, chunks, questions:questionKeys, report:report || recapVideo, recap:recapVideo || /字幕|真打开|看完|汇报|补交|欠账|结清/.test(raw) };
 }
 function repeatedReport(a,b) {
   if (a.exact === b.exact) return true;
+  if (a.greeting || b.greeting) return false;
+  if (!!a.update !== !!b.update) return false;
   const overlap=(x,y)=>{let n=0;for(const k of x) if(y.has(k)) n++;return n;};
   const common=overlap(a.chunks,b.chunks);
   if (!a.report || !b.report) return false;
   if (a.keys.size && b.keys.size && !overlap(a.keys,b.keys)) return false;
+  // Avoid rejecting independent corrections just for sharing a BV or title.
+  if (a.update && b.update && Math.min(a.size,b.size) < 90) return false;
   if (Math.min(a.size,b.size)>=90 && Math.min(a.size,b.size)>=0.85*Math.max(a.size,b.size)) {
     let bits=0;
     for(let i=0;i<16;i++){
@@ -5072,7 +5084,7 @@ function repeatedReport(a,b) {
     if(bits<=8) return true;
   }
   if (common>=25 && common>=0.64*Math.min(a.chunks.size,b.chunks.size)) return true;
-  return overlap(a.keys,b.keys)>0 && (common>=6 || (a.recap && b.recap && (a.keys.size===1 || b.keys.size===1)) || [...a.keys].some(k=>b.keys.has(k) && a.questions?.has(k)));
+  return !a.update && overlap(a.keys,b.keys)>0 && (common>=6 || (a.recap && b.recap && (a.keys.size===1 || b.keys.size===1)) || [...a.keys].some(k=>b.keys.has(k) && a.questions?.has(k)));
 }
 function createReportGuard(ctx) {
   // Only a random wake opts in. Legacy callers, agreements and recovery pass through.
@@ -5081,7 +5093,7 @@ function createReportGuard(ctx) {
   const live = [];
   let tail = Promise.resolve();
   const hash = v => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
-  const valid = r => r && hash(r.scope) && hash(r.action) && hash(r.exact) && /^[0-9a-f]{16}$/.test(r.sketch) && Number.isInteger(r.size) &&
+  const valid = r => r && (r.greeting === undefined || typeof r.greeting === "boolean") && (r.update === undefined || typeof r.update === "boolean") && hash(r.scope) && hash(r.action) && hash(r.exact) && /^[0-9a-f]{16}$/.test(r.sketch) && Number.isInteger(r.size) &&
     Number.isSafeInteger(r.at) && typeof r.recap === "boolean" &&
     Array.isArray(r.keys) && r.keys.length <= 24 && r.keys.every(hash) &&
     Array.isArray(r.questions) && r.questions.length <= 24 && r.questions.every(hash);
@@ -5095,7 +5107,7 @@ function createReportGuard(ctx) {
     const job = tail.then(async () => {
       session.signal?.throwIfAborted();
       const now = Date.now();
-      const fresh = r => r.at <= now && now - r.at < ttl;
+      const fresh = r => r.at <= now && now - r.at < ((r.greeting || r.sig?.greeting) ? 6 * 3600000 : ttl);
       let rows;
       try {
         const doc = await ctx.config.read(file);
@@ -5110,9 +5122,10 @@ function createReportGuard(ctx) {
       const matches = old => old.scope === scope && old.action !== action;
       const duplicate = live.some(r => fresh(r) && matches(r) && repeatedReport(sig,r.sig)) ||
         rows.some(r => matches(r) && (r.exact === sig.exact || (sig.report && repeatedReport(sig,{
-          exact:r.exact, sketch:r.sketch, size:r.size, report:true, recap:r.recap, chunks:new Set(),
+          greeting:r.greeting, update:r.update, exact:r.exact, sketch:r.sketch, size:r.size, report:true, recap:r.recap, chunks:new Set(),
           keys:new Set(r.keys), questions:new Set(r.questions)
         }))));
+      if (duplicate && sig.greeting) return blocked("过去6小时已发过相同问候，本次未发送，不要改写重发。");
       if (duplicate) return blocked("本次未发送。近期已有相同主动汇报。请勿换 ID 或改写重发，只处理独立新增内容，否则结束本轮。");
       session.signal?.throwIfAborted();
       const receipt = await send();
@@ -5120,7 +5133,7 @@ function createReportGuard(ctx) {
       const at = Date.now();
       live.push({scope,action,sig,at});
       if (live.length > 48) live.shift();
-      const item = {scope,action,at,exact:sig.exact,sketch:sig.sketch,size:sig.size,recap:sig.recap,
+      const item = {scope,action,at,greeting:sig.greeting,update:sig.update,exact:sig.exact,sketch:sig.sketch,size:sig.size,recap:sig.recap,
         keys:[...sig.keys].slice(0,24),questions:[...sig.questions].slice(0,24)};
       try {
         const items=rows.filter(r=>r.scope!==scope || r.action!==action);

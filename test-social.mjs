@@ -1,0 +1,33 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+const qq=fs.readFileSync(new URL('./qq-main.js',import.meta.url),'utf8');
+const code=qq.slice(qq.indexOf('function reportSignature'),qq.indexOf('function registerQQTools'));
+const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+let now=0,db={},fail=false;
+const make=new Function('digest','Date',code+';return createReportGuard')(digest,{now:()=>now});
+const ctx={config:{read:async()=>structuredClone(db),save:async(k,v)=>{db=structuredClone(v)}}};
+let guard=make(ctx),n=0;
+const send=async(text,expected='sent',who='A',platform='自主性·随机唤醒')=>{
+ const r=await guard({id:'test',origin:{plugin:'autonomy',action:'自主唤起',platform}},'mock',who,{text,messageId:String(++n)},async()=>({status:fail?'failed':'sent',confirmed:!fail}));
+ assert.equal(r.status,expected,text);
+};
+await send('早安！');await send('早上好呀！','blocked');
+await send('精灵，早安！','blocked');
+await send('早安！','sent','B');await send('早安！','sent','A','自主性');
+await send('早安！今天的会议改到九点了。');
+await send('最近过得怎么样？');await send('最近过得怎么样？','blocked');
+const first='视频看完了，BV1HimfzzESV，今天先汇报剧情分析。';
+const more='视频 BV1HimfzzESV 刚更新了官方英文字幕，原来那处误译已修正。';
+await send(first);guard=make(ctx);
+await send('早安','blocked');await send('BV1HimfzzESV 我又刷了一遍，子代理只听上级的。','blocked');
+await send(more);await send(more,'blocked');
+await send('视频 BV1HimfzzESV 已新增西班牙语字幕。');
+await send('视频看完了，BV1HimfzzESA，今天先汇报剧情分析。');
+fail=true;await send('在吗','failed');fail=false;await send('在吗');
+assert(!/早安|字幕|mock|BV1Him/.test(JSON.stringify(db)));
+now=6*3600000-1;await send('早安','blocked');
+now++;await send('早安');await send(first,'blocked');
+now=36*3600000;await send(first);
+console.log('PASS greeting TTL, restart, video updates, failures, scopes and receipts');
+
