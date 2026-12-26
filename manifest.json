@@ -1,6 +1,6 @@
 {
   "module": "qq-chat-polish",
-  "version": "2026.12.26.4",
+  "version": "2026.12.26.5",
   "files": [
     {
       "source": "qq-group-index.ts",
@@ -17,8 +17,9 @@
     {
       "source": "qq-main.js",
       "path": "plugins/qq/main.js",
-      "sha256": "bd931ce78681483394d461c91569ad458105f40205701036ce1d293de3c4a1b6",
+      "sha256": "53ce48684a02f1cc777e052d2a5befb488334cef130139935f29e3f55e03c59a",
       "accept": [
+        "53ce48684a02f1cc777e052d2a5befb488334cef130139935f29e3f55e03c59a",
         "bd931ce78681483394d461c91569ad458105f40205701036ce1d293de3c4a1b6",
         "368b597e25b702519eeb62f92f28eefe3e56230b611e45e167c842974b461f06",
         "9b8694f83427876491a2b1c3ceb22ccf390dea7a1d67874b8d57bfdab5c1e031",
@@ -70,8 +71,9 @@
     {
       "source": "vision-fallback.ts",
       "path": "plugins/qq/vision-fallback.ts",
-      "sha256": "8e3e1b33d7405ca3093d8ece8b3c22953d212a87006eeaeb99d22b9dcd83cafe",
+      "sha256": "5d758e8c6d82e57853a6505237d3ea6111a5d09685ea9602d9ce7b9e3012d5fa",
       "accept": [
+        "5d758e8c6d82e57853a6505237d3ea6111a5d09685ea9602d9ce7b9e3012d5fa",
         "8e3e1b33d7405ca3093d8ece8b3c22953d212a87006eeaeb99d22b9dcd83cafe"
       ],
       "create": true
