@@ -1,6 +1,6 @@
 {
   "module": "qq-chat-polish",
-  "version": "2026.12.26.3",
+  "version": "2026.12.26.4",
   "files": [
     {
       "source": "qq-group-index.ts",
@@ -17,8 +17,9 @@
     {
       "source": "qq-main.js",
       "path": "plugins/qq/main.js",
-      "sha256": "368b597e25b702519eeb62f92f28eefe3e56230b611e45e167c842974b461f06",
+      "sha256": "bd931ce78681483394d461c91569ad458105f40205701036ce1d293de3c4a1b6",
       "accept": [
+        "bd931ce78681483394d461c91569ad458105f40205701036ce1d293de3c4a1b6",
         "368b597e25b702519eeb62f92f28eefe3e56230b611e45e167c842974b461f06",
         "9b8694f83427876491a2b1c3ceb22ccf390dea7a1d67874b8d57bfdab5c1e031",
         "2c79b08e08342114978845df505a4d43cacdfb2468b864e13d20a6f1e7fbc602",
@@ -56,6 +57,24 @@
       "create": false,
       "optionalBase": "plugins/autonomy/src/runtime.ts",
       "sha256": "1c9ea5979bfb52532d84b6ace886d3c69569f7852b323d25cfce0eb4a0f8e0b4"
+    },
+    {
+      "source": "gpu-lease.ts",
+      "path": "plugins/qq/gpu-lease.ts",
+      "sha256": "5d7164c29f685469ab60f0aa0f7a09fe106ea361b39fb11b34b6bde900308146",
+      "accept": [
+        "5d7164c29f685469ab60f0aa0f7a09fe106ea361b39fb11b34b6bde900308146"
+      ],
+      "create": true
+    },
+    {
+      "source": "vision-fallback.ts",
+      "path": "plugins/qq/vision-fallback.ts",
+      "sha256": "8e3e1b33d7405ca3093d8ece8b3c22953d212a87006eeaeb99d22b9dcd83cafe",
+      "accept": [
+        "8e3e1b33d7405ca3093d8ece8b3c22953d212a87006eeaeb99d22b9dcd83cafe"
+      ],
+      "create": true
     }
   ]
 }
